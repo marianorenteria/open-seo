@@ -44,9 +44,18 @@ for (const line of readFileSync(envFile, "utf8").split("\n")) {
   if (match) env[match[1]] = match[2].replace(/^(["'])(.*)\1$/, "$2");
 }
 if (!env.DATAFORSEO_API_KEY?.trim() && !env.TREG_API_TOKEN?.trim()) {
-  fail(
-    `Neither ${em("DATAFORSEO_API_KEY")} nor ${em("TREG_API_TOKEN")} is set in ${envFile} — see docs/DATAFORSEO_API_KEY.md for how to get one.`,
-  );
+  // Same escape hatch as deploy/alchemy/alchemy.run.ts. The buzzbuildr
+  // workflow sets it so the first Cloudflare deploy can finish before a
+  // treg token exists. Anything else still fails here.
+  if (env.OPENSEO_ALLOW_MISSING_SEO_CREDENTIALS === "1") {
+    console.warn(
+      `\n${em("Warning:")} neither ${em("DATAFORSEO_API_KEY")} nor ${em("TREG_API_TOKEN")} is set in ${envFile}. SEO data calls fail until one is set.\n`,
+    );
+  } else {
+    fail(
+      `Neither ${em("DATAFORSEO_API_KEY")} nor ${em("TREG_API_TOKEN")} is set in ${envFile} — see docs/DATAFORSEO_API_KEY.md for how to get one.`,
+    );
+  }
 }
 // Mirrors the stack's default (deploy/alchemy/alchemy.run.ts): an unset
 // AUTH_MODE is the Access-gated mode. A typo would deploy that mode without

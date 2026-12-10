@@ -1,0 +1,75 @@
+name: Sync upstream
+
+# Opens a pull request when every-app/open-seo main has commits this fork does
+# not. It does not merge and it does not deploy. The branch sync/upstream is
+# rewritten from this repo's main on each run.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 15 * * 1"
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: >-
+      github.repository == 'marianorenteria/open-seo' &&
+      github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Open or update the sync pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git remote add upstream https://github.com/every-app/open-seo.git
+          git fetch origin main
+          git fetch origin sync/upstream || true
+          git fetch upstream main
+
+          if git merge-base --is-ancestor upstream/main origin/main; then
+            echo "origin/main already contains upstream/main."
+            exit 0
+          fi
+
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "github-actions[bot]"
+          git checkout -B sync/upstream origin/main
+          if ! git merge --no-edit upstream/main; then
+            echo "::error::Merge conflict with upstream/main. Resolve it locally and push to sync/upstream."
+            exit 1
+          fi
+
+          git push --force-with-lease origin sync/upstream
+
+          existing=$(gh pr list --repo "${GITHUB_REPOSITORY}" --head sync/upstream --base main --state open --json number --jq '.[0].number')
+          if [[ -n "${existing}" ]]; then
+            echo "Updated PR #${existing}"
+            exit 0
+          fi
+
+          gh pr create --repo "${GITHUB_REPOSITORY}" --base main --head sync/upstream \
+            --title "Sync upstream OpenSEO" \
+            --body "$(cat <<'EOF'
+          Trae `main` de https://github.com/every-app/open-seo a este fork.
+
+          No se fusiona solo. Revísalo antes de mergear: este fork permite desplegar sin `TREG_API_TOKEN`, y un cambio de upstream en el stack de Alchemy o en el preflight puede chocar con eso.
+
+          Fusionar a `main` no despliega salvo que la variable `SELFHOST_DEPLOY_ON_PUSH` sea `true`.
+          EOF
+          )"

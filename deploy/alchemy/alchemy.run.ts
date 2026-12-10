@@ -439,6 +439,18 @@ const requireDataForSeoCredentials = (prod: boolean) =>
       );
     }
     if (!dataforseoApiKey && !tregApiToken) {
+      // Fork-only escape hatch for the buzzbuildr GitHub deploy. Hosted prod
+      // already failed above when DATAFORSEO_API_KEY is missing, and a normal
+      // self-host still fails closed unless this is exactly "1".
+      const allowMissing = yield* optionalVar(
+        "OPENSEO_ALLOW_MISSING_SEO_CREDENTIALS",
+      );
+      if (!prod && allowMissing === "1") {
+        yield* Console.log(
+          "No DATAFORSEO_API_KEY or TREG_API_TOKEN (OPENSEO_ALLOW_MISSING_SEO_CREDENTIALS=1). SEO data calls fail until one is set.",
+        );
+        return;
+      }
       return yield* Effect.die(
         new Error(
           "Set DATAFORSEO_API_KEY or TREG_API_TOKEN — see docs/DATAFORSEO_API_KEY.md.",
